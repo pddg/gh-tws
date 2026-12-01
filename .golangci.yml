@@ -1,0 +1,27 @@
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck and unused.
+  default: standard
+  enable:
+    - errorlint # errors.Is/As instead of comparisons and type assertions
+    - gocritic
+    - misspell
+    - modernize # newer standard library and language features
+    - nolintlint
+    - unconvert
+    - unparam
+    - usestdlibvars
+  exclusions:
+    presets:
+      # Unchecked errors of fmt.Fprint*, Close, os.RemoveAll and so on.
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/pddg/gh-tws

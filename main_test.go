@@ -119,8 +119,7 @@ func (e *env) run(filter, stdin string, args ...string) result {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	r := result{stdout: stdout.String(), stderr: stderr.String()}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		r.code = exitErr.ExitCode()
 	} else if err != nil {
 		e.t.Fatal(err)

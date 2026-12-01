@@ -125,23 +125,23 @@ func FetchRepos(state string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	var failed bool
 	for _, arg := range args {
 		repo, err := ghq.Get(arg, out)
+		if err == nil {
+			_, err = fmt.Fprintln(f, repo.Path)
+		}
 		if err != nil {
 			fmt.Fprintln(out, "error:", err)
 			failed = true
-			continue
 		}
-		fmt.Fprintln(f, repo.Path)
 	}
 	if failed {
 		// fzf redraws the screen right after this command exits.
 		fmt.Fprint(out, "Press Enter to go back.")
 		sc.Scan()
 	}
-	return nil
+	return f.Close()
 }
 
 // SelectFetched returns the fzf actions that select the repositories recorded
@@ -237,7 +237,10 @@ func fzfSelect(lines []string, args ...string) ([]string, error) {
 	case fzf.ExitNoMatch, fzf.ExitInterrupt:
 		return nil, ErrCanceled
 	default:
-		return nil, fmt.Errorf("fzf exited with %d: %v", code, err)
+		if err != nil {
+			return nil, fmt.Errorf("fzf exited with %d: %w", code, err)
+		}
+		return nil, fmt.Errorf("fzf exited with %d", code)
 	}
 	if len(selected) == 0 {
 		return nil, ErrCanceled

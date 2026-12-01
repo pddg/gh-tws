@@ -115,7 +115,8 @@ func CreateWorktree(opts Options) (err error) {
 	defer func() {
 		if err != nil {
 			for _, c := range created {
-				git(c.repo, "worktree", "remove", "--force", c.path)
+				// Best effort: the original error is more useful to report.
+				_, _ = git(c.repo, "worktree", "remove", "--force", c.path)
 			}
 			os.RemoveAll(opts.Dir)
 		}
