@@ -21,8 +21,15 @@ gh extension install .
 ## 使い方
 
 ```sh
-gh tws [flags] <name>
+gh tws create [flags] <name>   # workspace を作成
+gh tws list                    # workspace の一覧
+gh tws cd [name]               # workspace のパスを表示
+gh tws rm [flags] [name...]    # workspace を削除
 ```
+
+`cd` と `rm` は名前を省略すると fzf で workspace を選べます(`rm` は SPACE で複数選択可)。
+
+### create
 
 fzf でリポジトリを絞り込み、SPACE で選択・解除、ENTER で workspace を作成します。
 workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~/tws/<name>`)。
@@ -68,6 +75,31 @@ add-dir モードと同じ構成で、リポジトリへの書き込みを禁止
 worktree での commit は元リポジトリの `.git` に書き込むため、それを sandbox の書き込み許可に追加します。
 同名のリポジトリを選んだ場合は `owner-repo` というディレクトリ名になります。
 VS Code ではこのディレクトリをそのまま開いてください。
+
+### cd
+
+コマンドからシェルのカレントディレクトリは変えられないため、パスを表示します。`cd` と組み合わせて使ってください。
+
+```sh
+cd "$(gh tws cd)"
+
+# シェル関数にしておくと便利です
+tws() { local dir; dir=$(gh tws cd "$@") && cd "$dir"; }
+```
+
+### rm
+
+確認のうえ workspace ディレクトリを削除します。
+
+| フラグ | 説明 |
+| --- | --- |
+| `-y`, `--yes` | 確認せずに削除する |
+| `-f`, `--force` | 未コミットの変更がある worktree も削除する |
+
+worktree は `git worktree remove` で削除するため、元リポジトリに worktree の情報は残りません。worktree 用に作ったブランチは残ります。
+add-dir / readonly モードで参照しているリポジトリには触れません。
+
+workspace のディレクトリには作成時の情報を `.gh-tws.json` として保存しており、`list` / `cd` / `rm` はこのファイルがあるディレクトリだけを workspace として扱います。
 
 ## 設定
 

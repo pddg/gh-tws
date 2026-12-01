@@ -1,4 +1,4 @@
-// Package picker lets the user choose repositories from `ghq list` with fzf.
+// Package picker lets the user choose repositories and workspaces with fzf.
 package picker
 
 import (
@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	fzf "github.com/junegunn/fzf/src"
@@ -15,11 +16,11 @@ import (
 )
 
 // ErrCanceled is returned when the user leaves fzf without selecting anything.
-var ErrCanceled = errors.New("no repository selected")
+var ErrCanceled = errors.New("nothing selected")
 
-// Pick shows the repositories managed by ghq in fzf and returns the selected
-// ones. Space toggles the selection and Enter confirms it.
-func Pick() ([]workspace.Repo, error) {
+// PickRepos shows the repositories managed by ghq in fzf and returns the
+// selected ones. Space toggles the selection and Enter confirms it.
+func PickRepos() ([]workspace.Repo, error) {
 	paths, err := output("ghq", "list", "--full-path")
 	if err != nil {
 		return nil, err
@@ -33,35 +34,80 @@ func Pick() ([]workspace.Repo, error) {
 		return nil, errors.New("ghq list returned no repositories")
 	}
 
-	opts, err := fzf.ParseOptions(true, []string{
-		"--multi",
-		"--bind", "space:toggle",
+	labels := make([]string, len(repos))
+	for i, r := range repos {
+		labels[i] = r.Name
+	}
+	indices, err := run(labels, true, "repos> ", "SPACE: select/unselect, ENTER: create workspace")
+	if err != nil {
+		return nil, err
+	}
+	selected := make([]workspace.Repo, len(indices))
+	for i, idx := range indices {
+		selected[i] = repos[idx]
+	}
+	return selected, nil
+}
+
+// PickWorkspaces shows the workspaces in fzf and returns the selected ones.
+// With multi, several workspaces can be selected with Space.
+func PickWorkspaces(list []workspace.Info, multi bool) ([]workspace.Info, error) {
+	if len(list) == 0 {
+		return nil, errors.New("no workspace found")
+	}
+	labels := make([]string, len(list))
+	for i, w := range list {
+		labels[i] = w.Name + "\t(" + string(w.Mode) + ")"
+	}
+	header := "ENTER: select"
+	if multi {
+		header = "SPACE: select/unselect, ENTER: confirm"
+	}
+	indices, err := run(labels, multi, "workspaces> ", header)
+	if err != nil {
+		return nil, err
+	}
+	selected := make([]workspace.Info, len(indices))
+	for i, idx := range indices {
+		selected[i] = list[idx]
+	}
+	return selected, nil
+}
+
+// run shows labels in fzf and returns the indices of the selected ones.
+func run(labels []string, multi bool, prompt, header string) ([]int, error) {
+	args := []string{
 		"--delimiter", "\t",
-		"--with-nth", "1",
-		"--prompt", "repos> ",
-		"--header", "SPACE: select/unselect, ENTER: create workspace",
+		"--with-nth", "2..",
+		"--prompt", prompt,
+		"--header", header,
 		// Popups re-execute os.Args as fzf, which is this program here.
 		"--no-popup",
-	})
+	}
+	if multi {
+		args = append(args, "--multi", "--bind", "space:toggle")
+	}
+	opts, err := fzf.ParseOptions(true, args)
 	if err != nil {
 		return nil, fmt.Errorf("fzf: %w", err)
 	}
 
-	// Each line is "<name>\t<path>"; only the name is shown and searched.
-	opts.Input = make(chan string, len(repos))
-	for _, r := range repos {
-		opts.Input <- r.Name + "\t" + r.Path
+	// Each line is "<index>\t<label>"; only the label is shown and searched.
+	opts.Input = make(chan string, len(labels))
+	for i, l := range labels {
+		opts.Input <- strconv.Itoa(i) + "\t" + l
 	}
 	close(opts.Input)
 
 	opts.Output = make(chan string)
-	var selected []workspace.Repo
+	var selected []int
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for l := range opts.Output {
-			if name, path, ok := strings.Cut(l, "\t"); ok {
-				selected = append(selected, workspace.Repo{Name: name, Path: path})
+			idx, _, _ := strings.Cut(l, "\t")
+			if i, err := strconv.Atoi(idx); err == nil {
+				selected = append(selected, i)
 			}
 		}
 	}()
