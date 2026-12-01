@@ -124,3 +124,9 @@ workspace のディレクトリには作成時の情報を `.gh-tws.json` とし
 ## リリース
 
 `VERSION` ファイルのバージョンを手で上げて main にマージすると、`v<VERSION>` のタグがまだ存在しない場合に限り、release workflow がタグを打ってバイナリ付きのリリースを作成します。`-` を含むバージョン(例: `0.2.0-rc.1`)は pre-release になります。
+
+リリースのバイナリには [artifact attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations) を付けています。ダウンロードしたバイナリは次のように検証できます。
+
+```sh
+gh attestation verify <binary> --repo pddg/gh-tws
+```
