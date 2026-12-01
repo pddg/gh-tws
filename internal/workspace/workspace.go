@@ -19,9 +19,9 @@ import (
 // Repo is a repository managed by ghq.
 type Repo struct {
 	// Path is the absolute path of the repository.
-	Path string
+	Path string `json:"path"`
 	// Name is the path relative to the ghq root, e.g. github.com/owner/repo.
-	Name string
+	Name string `json:"name"`
 }
 
 // Options configures workspace creation.
@@ -59,6 +59,13 @@ func CreateAddDir(opts Options) (err error) {
 	}
 	generated := addDirSettings(opts.Repos, opts.ReadOnly)
 	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
+		return err
+	}
+	mode := ModeAddDir
+	if opts.ReadOnly {
+		mode = ModeReadOnly
+	}
+	if err := writeMetadata(opts.Dir, metadata{Mode: mode, Repos: opts.Repos}); err != nil {
 		return err
 	}
 
@@ -135,7 +142,10 @@ func CreateWorktree(opts Options) (err error) {
 			"filesystem": map[string]any{"allowWrite": gitDirs},
 		},
 	}
-	return writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated))
+	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
+		return err
+	}
+	return writeMetadata(opts.Dir, metadata{Mode: ModeWorktree, Repos: opts.Repos})
 }
 
 func addWorktree(repo, path, branch, base string) error {
