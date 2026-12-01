@@ -47,22 +47,30 @@ func newEnv(t *testing.T, repos ...string) *env {
 	}
 	e := &env{t: t, root: root, repos: map[string]string{}}
 
-	var paths []string
 	for _, name := range repos {
 		path := filepath.Join(root, "ghq", "github.com", "owner", name)
 		e.git("init", "-q", "-b", "main", path)
 		e.git("-C", path, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
 			"commit", "-q", "--allow-empty", "-m", "init")
 		e.repos[name] = path
-		paths = append(paths, path)
 	}
 
 	bin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ghq := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\n  list) printf '%%s\\n' %s ;;\n  root) echo %q ;;\nesac\n",
-		strings.Join(quote(paths), " "), filepath.Join(root, "ghq"))
+	// `ghq get owner/repo` creates an empty github.com/owner/repo, and
+	// `ghq get` of anything else fails.
+	ghq := fmt.Sprintf(`#!/bin/sh
+root=%q
+case "$1" in
+  list) find "$root" -mindepth 3 -maxdepth 3 -type d | sort ;;
+  root) echo "$root" ;;
+  get)
+    case "$2" in */*/*|*:*) echo "unsupported: $2" >&2; exit 1 ;; esac
+    mkdir -p "$root/github.com/$2" ;;
+esac
+`, filepath.Join(root, "ghq"))
 	if err := os.WriteFile(filepath.Join(bin, "ghq"), []byte(ghq), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +84,6 @@ func newEnv(t *testing.T, repos ...string) *env {
 		t.Fatal(err)
 	}
 	return e
-}
-
-func quote(ss []string) []string {
-	out := make([]string, len(ss))
-	for i, s := range ss {
-		out[i] = "'" + s + "'"
-	}
-	return out
 }
 
 func (e *env) workspaceRoot() string { return filepath.Join(e.root, "ws") }
@@ -231,5 +231,34 @@ func TestRmAsksForConfirmation(t *testing.T) {
 	// The repository referred to by the workspace must be untouched.
 	if _, err := os.Stat(e.repos["foo"]); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestFetchRemoteRepos runs the commands that fzf invokes on CTRL-O in the
+// order fzf does: fetch, reload the list, then select the fetched ones.
+func TestFetchRemoteRepos(t *testing.T) {
+	e := newEnv(t, "foo")
+	state := filepath.Join(t.TempDir(), "fetched")
+
+	r := e.run("", "owner/new\ninvalid/a/b\n\n\n", "__fetch-repos", state)
+	if r.code != 0 {
+		t.Fatalf("__fetch-repos exited with %d: %s", r.code, r.stderr)
+	}
+	// A failed fetch is reported without dropping the others.
+	if !strings.Contains(r.stdout, "error: ghq get invalid/a/b") {
+		t.Errorf("failure is not reported:\n%s", r.stdout)
+	}
+
+	newPath := filepath.Join(e.root, "ghq", "github.com", "owner", "new")
+	want := e.repos["foo"] + "\tgithub.com/owner/foo\n" + newPath + "\tgithub.com/owner/new\n"
+	if got := e.mustRun("", "", "__list-repos").stdout; got != want {
+		t.Errorf("__list-repos = %q, want %q", got, want)
+	}
+
+	if got := e.mustRun("", "", "__select-fetched", state).stdout; got != "pos(2)+select+first" {
+		t.Errorf("__select-fetched = %q, want pos(2)+select+first", got)
+	}
+	if got := e.mustRun("", "", "__select-fetched", state).stdout; got != "" {
+		t.Errorf("__select-fetched selected again: %q", got)
 	}
 }

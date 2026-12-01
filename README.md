@@ -36,6 +36,8 @@ gh tws rm [flags] [name...]    # workspace を削除
 ### create
 
 fzf でリポジトリを絞り込み、SPACE で選択・解除、ENTER で workspace を作成します。
+
+まだ取得していないリポジトリは、fzf の画面で CTRL-O を押すと追加できます。URL や `owner/repo` を 1 行に 1 つずつ入力し、空行で確定すると `ghq get` で取得して一覧に戻ります。取得したリポジトリは選択済みになり、それまでの選択も保持されます。
 workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~/tws/<name>`)。
 
 | フラグ | 説明 |

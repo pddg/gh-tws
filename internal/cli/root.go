@@ -27,6 +27,7 @@ func NewRootCmd(version string) *cobra.Command {
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.AddCommand(newCreateCmd(), newListCmd(), newCdCmd(), newRmCmd())
+	root.AddCommand(newInternalCmds()...)
 	return root
 }
 

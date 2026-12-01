@@ -2,51 +2,173 @@
 package picker
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	fzf "github.com/junegunn/fzf/src"
 
+	"github.com/pddg/gh-tws/internal/ghq"
 	"github.com/pddg/gh-tws/internal/workspace"
 )
 
 // ErrCanceled is returned when the user leaves fzf without selecting anything.
 var ErrCanceled = errors.New("nothing selected")
 
-// PickRepos shows the repositories managed by ghq in fzf and returns the
-// selected ones. Space toggles the selection and Enter confirms it.
-func PickRepos() ([]workspace.Repo, error) {
-	paths, err := output("ghq", "list", "--full-path")
-	if err != nil {
-		return nil, err
-	}
-	roots, err := output("ghq", "root", "--all")
-	if err != nil {
-		return nil, err
-	}
-	repos := ParseList(lines(paths), lines(roots))
-	if len(repos) == 0 {
-		return nil, errors.New("ghq list returned no repositories")
-	}
+// Hidden subcommands that fzf runs while picking repositories. They have to
+// be separate processes because fzf only runs actions as shell commands.
+const (
+	// CmdListRepos prints the repositories in the format read by fzf.
+	CmdListRepos = "__list-repos"
+	// CmdFetchRepos asks for repositories to fetch and records them in the
+	// state file given as its argument.
+	CmdFetchRepos = "__fetch-repos"
+	// CmdSelectFetched prints the fzf actions that select the repositories
+	// recorded in the state file given as its argument.
+	CmdSelectFetched = "__select-fetched"
+)
 
-	labels := make([]string, len(repos))
-	for i, r := range repos {
-		labels[i] = r.Name
-	}
-	indices, err := run(labels, true, "repos> ", "SPACE: select/unselect, ENTER: create workspace")
+const fetchKey = "ctrl-o"
+
+// PickRepos shows the repositories managed by ghq in fzf and returns the
+// selected ones. Space toggles the selection and Enter confirms it. CTRL-O
+// asks for remote repositories, fetches them with ghq get, and adds them to
+// the list as selected while keeping the current selection.
+func PickRepos() ([]workspace.Repo, error) {
+	repos, err := ghq.List()
 	if err != nil {
 		return nil, err
 	}
-	selected := make([]workspace.Repo, len(indices))
-	for i, idx := range indices {
-		selected[i] = repos[idx]
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	stateDir, err := os.MkdirTemp("", "gh-tws")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stateDir)
+	state := filepath.Join(stateDir, "fetched")
+
+	selfCmd := func(args ...string) string {
+		quoted := []string{shellQuote(self)}
+		for _, a := range args {
+			quoted = append(quoted, shellQuote(a))
+		}
+		return strings.Join(quoted, " ")
+	}
+	lines, err := fzfSelect(RepoLines(repos),
+		"--multi",
+		"--bind", "space:toggle",
+		// Each line is "<path>\t<name>"; only the name is shown and searched.
+		"--delimiter", "\t",
+		"--with-nth", "2",
+		// Identify items by path so that reload-sync keeps the selection.
+		"--id-nth", "1",
+		// The positions computed by CmdSelectFetched assume the input order.
+		"--no-tac",
+		"--bind", fmt.Sprintf("%s:execute(%s)+clear-query+reload-sync(%s)",
+			fetchKey, selfCmd(CmdFetchRepos, state), selfCmd(CmdListRepos)),
+		"--bind", fmt.Sprintf("load:transform(%s)", selfCmd(CmdSelectFetched, state)),
+		"--prompt", "repos> ",
+		"--header", "SPACE: select/unselect, CTRL-O: add remote repositories, ENTER: create workspace",
+	)
+	if err != nil {
+		return nil, err
+	}
+	selected := make([]workspace.Repo, 0, len(lines))
+	for _, l := range lines {
+		if path, name, ok := strings.Cut(l, "\t"); ok {
+			selected = append(selected, workspace.Repo{Name: name, Path: path})
+		}
 	}
 	return selected, nil
+}
+
+// RepoLines formats repositories as the lines given to fzf.
+func RepoLines(repos []workspace.Repo) []string {
+	lines := make([]string, len(repos))
+	for i, r := range repos {
+		lines[i] = r.Path + "\t" + r.Name
+	}
+	return lines
+}
+
+// FetchRepos reads repository references from in, one per line until an empty
+// line, fetches them with ghq get, and appends their paths to the state file.
+func FetchRepos(state string, in io.Reader, out io.Writer) error {
+	fmt.Fprintln(out, "Repositories to fetch with ghq get (URL or owner/repo), one per line.")
+	fmt.Fprintln(out, "Enter an empty line to finish.")
+	var args []string
+	sc := bufio.NewScanner(in)
+	for {
+		fmt.Fprint(out, "> ")
+		if !sc.Scan() {
+			break
+		}
+		arg := strings.TrimSpace(sc.Text())
+		if arg == "" {
+			break
+		}
+		args = append(args, arg)
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+
+	f, err := os.OpenFile(state, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var failed bool
+	for _, arg := range args {
+		repo, err := ghq.Get(arg, out)
+		if err != nil {
+			fmt.Fprintln(out, "error:", err)
+			failed = true
+			continue
+		}
+		fmt.Fprintln(f, repo.Path)
+	}
+	if failed {
+		// fzf redraws the screen right after this command exits.
+		fmt.Fprint(out, "Press Enter to go back.")
+		sc.Scan()
+	}
+	return nil
+}
+
+// SelectFetched returns the fzf actions that select the repositories recorded
+// in the state file, which is then emptied. It is run when fzf finished
+// loading the list printed by CmdListRepos with an empty query, so items are
+// shown in the order of repos.
+func SelectFetched(state string, repos []workspace.Repo) (string, error) {
+	b, err := os.ReadFile(state)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	fetched := map[string]bool{}
+	for p := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
+		fetched[p] = true
+	}
+	var actions []string
+	for i, r := range repos {
+		if fetched[r.Path] {
+			actions = append(actions, fmt.Sprintf("pos(%d)+select", i+1))
+		}
+	}
+	if len(actions) == 0 {
+		return "", os.Remove(state)
+	}
+	return strings.Join(append(actions, "first"), "+"), os.Remove(state)
 }
 
 // PickWorkspaces shows the workspaces in fzf and returns the selected ones.
@@ -55,60 +177,55 @@ func PickWorkspaces(list []workspace.Info, multi bool) ([]workspace.Info, error)
 	if len(list) == 0 {
 		return nil, errors.New("no workspace found")
 	}
-	labels := make([]string, len(list))
+	lines := make([]string, len(list))
 	for i, w := range list {
-		labels[i] = w.Name + "\t(" + string(w.Mode) + ")"
+		lines[i] = strconv.Itoa(i) + "\t" + w.Name + "\t(" + string(w.Mode) + ")"
 	}
-	header := "ENTER: select"
+	args := []string{
+		// Each line is "<index>\t<label>"; only the label is shown and searched.
+		"--delimiter", "\t",
+		"--with-nth", "2..",
+		"--prompt", "workspaces> ",
+		"--header", "ENTER: select",
+	}
 	if multi {
-		header = "SPACE: select/unselect, ENTER: confirm"
+		args = append(args, "--multi", "--bind", "space:toggle", "--header", "SPACE: select/unselect, ENTER: confirm")
 	}
-	indices, err := run(labels, multi, "workspaces> ", header)
+	out, err := fzfSelect(lines, args...)
 	if err != nil {
 		return nil, err
 	}
-	selected := make([]workspace.Info, len(indices))
-	for i, idx := range indices {
-		selected[i] = list[idx]
+	selected := make([]workspace.Info, 0, len(out))
+	for _, l := range out {
+		idx, _, _ := strings.Cut(l, "\t")
+		if i, err := strconv.Atoi(idx); err == nil {
+			selected = append(selected, list[i])
+		}
 	}
 	return selected, nil
 }
 
-// run shows labels in fzf and returns the indices of the selected ones.
-func run(labels []string, multi bool, prompt, header string) ([]int, error) {
-	args := []string{
-		"--delimiter", "\t",
-		"--with-nth", "2..",
-		"--prompt", prompt,
-		"--header", header,
-		// Popups re-execute os.Args as fzf, which is this program here.
-		"--no-popup",
-	}
-	if multi {
-		args = append(args, "--multi", "--bind", "space:toggle")
-	}
-	opts, err := fzf.ParseOptions(true, args)
+// fzfSelect shows lines in fzf and returns the selected ones.
+func fzfSelect(lines []string, args ...string) ([]string, error) {
+	// Popups re-execute os.Args as fzf, which is this program here.
+	opts, err := fzf.ParseOptions(true, append(args, "--no-popup"))
 	if err != nil {
 		return nil, fmt.Errorf("fzf: %w", err)
 	}
 
-	// Each line is "<index>\t<label>"; only the label is shown and searched.
-	opts.Input = make(chan string, len(labels))
-	for i, l := range labels {
-		opts.Input <- strconv.Itoa(i) + "\t" + l
+	opts.Input = make(chan string, len(lines))
+	for _, l := range lines {
+		opts.Input <- l
 	}
 	close(opts.Input)
 
 	opts.Output = make(chan string)
-	var selected []int
+	var selected []string
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for l := range opts.Output {
-			idx, _, _ := strings.Cut(l, "\t")
-			if i, err := strconv.Atoi(idx); err == nil {
-				selected = append(selected, i)
-			}
+			selected = append(selected, l)
 		}
 	}()
 
@@ -128,39 +245,6 @@ func run(labels []string, multi bool, prompt, header string) ([]int, error) {
 	return selected, nil
 }
 
-// ParseList builds repositories from the output of `ghq list --full-path`,
-// naming each one by its path relative to the ghq root that contains it.
-func ParseList(paths, roots []string) []workspace.Repo {
-	repos := make([]workspace.Repo, 0, len(paths))
-	for _, p := range paths {
-		name := p
-		for _, root := range roots {
-			if rel, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(rel, "..") {
-				name = filepath.ToSlash(rel)
-				break
-			}
-		}
-		repos = append(repos, workspace.Repo{Name: name, Path: p})
-	}
-	return repos
-}
-
-func output(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
-	}
-	return string(out), nil
-}
-
-func lines(s string) []string {
-	var out []string
-	for l := range strings.SplitSeq(s, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
