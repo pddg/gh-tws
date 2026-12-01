@@ -3,14 +3,22 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/pddg/gh-tws/internal/cli"
+	"github.com/pddg/gh-tws/internal/picker"
 )
 
 func main() {
-	if err := cli.NewRootCmd().Execute(); err != nil {
+	err := cli.NewRootCmd().Execute()
+	switch {
+	case err == nil:
+	case errors.Is(err, picker.ErrCanceled):
+		// Leaving fzf is not an error worth reporting; exit like fzf does.
+		os.Exit(130)
+	default:
 		fmt.Fprintln(os.Stderr, "gh-tws:", err)
 		os.Exit(1)
 	}
