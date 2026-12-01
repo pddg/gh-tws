@@ -29,6 +29,7 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 
 | フラグ | 説明 |
 | --- | --- |
+| `-r`, `--readonly` | readonly モードで作成する |
 | `-w`, `--worktree` | worktree モードで作成する |
 | `-b`, `--branch` | worktree でチェックアウトするブランチ(デフォルトは `<name>`)。なければ作成する |
 | `--base` | ブランチを新規作成するときの起点(デフォルトは各リポジトリの HEAD) |
@@ -44,7 +45,14 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 └── <name>.code-workspace         # workspace ディレクトリと各リポジトリを開く
 ```
 
-`additionalDirectories` に入れたディレクトリは sandbox でも書き込み可能になります。
+`additionalDirectories` に入れたディレクトリは sandbox でも読み書き可能になりますが、生成される設定には `sandbox.filesystem.allowRead` / `allowWrite` も明示的に書き出します。
+
+### readonly モード
+
+add-dir モードと同じ構成で、リポジトリへの書き込みを禁止します。
+
+- `permissions.deny` に `Edit(//<repo>/**)` を追加し、ファイル編集ツールでの変更を禁止
+- `sandbox.filesystem.allowRead` に各リポジトリ、`denyWrite` に各リポジトリを追加
 
 ### worktree モード
 

@@ -23,6 +23,7 @@ and bundle them into a workspace directory for Claude Code.
 
 By default the repositories are referred to in place through
 permissions.additionalDirectories, and a VS Code workspace file is generated.
+With --readonly, Claude Code is denied to modify the repositories.
 With --worktree, a git worktree of each repository is created in the workspace.
 
 Flags:
@@ -41,6 +42,7 @@ func main() {
 func run(args []string) error {
 	var (
 		worktree bool
+		readOnly bool
 		branch   string
 		base     string
 		launch   bool
@@ -48,6 +50,8 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("gh tws", flag.ContinueOnError)
 	fs.BoolVar(&worktree, "worktree", false, "create git worktrees instead of referring to the repositories in place")
 	fs.BoolVar(&worktree, "w", false, "shorthand for --worktree")
+	fs.BoolVar(&readOnly, "readonly", false, "deny Claude Code to modify the repositories")
+	fs.BoolVar(&readOnly, "r", false, "shorthand for --readonly")
 	fs.StringVar(&branch, "branch", "", "branch to check out in each worktree (default: <name>)")
 	fs.StringVar(&branch, "b", "", "shorthand for --branch")
 	fs.StringVar(&base, "base", "", "start point of a newly created branch (default: HEAD of each repository)")
@@ -69,6 +73,9 @@ func run(args []string) error {
 	name := positional[0]
 	if name == "." || name == ".." || strings.ContainsRune(name, filepath.Separator) {
 		return fmt.Errorf("invalid workspace name: %q", name)
+	}
+	if worktree && readOnly {
+		return errors.New("--worktree and --readonly cannot be used together")
 	}
 	if !worktree && (branch != "" || base != "") {
 		return errors.New("--branch and --base require --worktree")
@@ -92,6 +99,7 @@ func run(args []string) error {
 		Dir:             filepath.Join(cfg.WorkspaceRoot, name),
 		Repos:           repos,
 		DefaultSettings: cfg.Settings,
+		ReadOnly:        readOnly,
 	}
 	if worktree {
 		opts.Branch = branch

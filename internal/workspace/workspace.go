@@ -31,6 +31,9 @@ type Options struct {
 	Repos []Repo
 	// DefaultSettings is merged into the generated settings.local.json.
 	DefaultSettings map[string]any
+	// ReadOnly forbids Claude Code to modify the repositories. Only used by
+	// CreateAddDir.
+	ReadOnly bool
 	// Branch is checked out in each worktree. Only used by CreateWorktree.
 	Branch string
 	// Base is the start point of a newly created branch. Empty means HEAD.
@@ -50,21 +53,44 @@ func CreateAddDir(opts Options) (err error) {
 		}
 	}()
 
-	dirs := make([]any, 0, len(opts.Repos))
 	folders := []vscodeFolder{{Path: "."}}
 	for _, r := range opts.Repos {
-		dirs = append(dirs, r.Path)
 		folders = append(folders, vscodeFolder{Name: r.Name, Path: r.Path})
 	}
-	generated := map[string]any{
-		"permissions": map[string]any{"additionalDirectories": dirs},
-	}
+	generated := addDirSettings(opts.Repos, opts.ReadOnly)
 	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
 		return err
 	}
 
 	name := filepath.Base(opts.Dir) + ".code-workspace"
 	return writeJSON(filepath.Join(opts.Dir, name), vscodeWorkspace{Folders: folders})
+}
+
+// addDirSettings spells out the sandbox access to the repositories even
+// though additionalDirectories already implies it, so that the generated file
+// shows what is allowed. In read-only mode, writes are denied both to the
+// file-editing tools and to sandboxed commands.
+func addDirSettings(repos []Repo, readOnly bool) map[string]any {
+	dirs := make([]any, 0, len(repos))
+	editRules := make([]any, 0, len(repos))
+	for _, r := range repos {
+		dirs = append(dirs, r.Path)
+		// A leading "//" makes the path absolute in permission rules.
+		editRules = append(editRules, "Edit(/"+r.Path+"/**)")
+	}
+
+	permissions := map[string]any{"additionalDirectories": dirs}
+	filesystem := map[string]any{"allowRead": dirs}
+	if readOnly {
+		permissions["deny"] = editRules
+		filesystem["denyWrite"] = dirs
+	} else {
+		filesystem["allowWrite"] = dirs
+	}
+	return map[string]any{
+		"permissions": permissions,
+		"sandbox":     map[string]any{"filesystem": filesystem},
+	}
 }
 
 // CreateWorktree creates a git worktree of each repository inside the

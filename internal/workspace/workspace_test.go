@@ -42,8 +42,13 @@ func readJSON(t *testing.T, path string) map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return decode(t, string(b))
+}
+
+func decode(t *testing.T, s string) map[string]any {
+	t.Helper()
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
 		t.Fatal(err)
 	}
 	return m
@@ -65,11 +70,16 @@ func TestCreateAddDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := readJSON(t, filepath.Join(dir, ".claude", "settings.local.json"))
-	got := s["permissions"].(map[string]any)["additionalDirectories"]
-	want := []any{"/shared", "/ghq/github.com/a/foo", "/ghq/github.com/b/bar"}
+	got := readJSON(t, filepath.Join(dir, ".claude", "settings.local.json"))
+	want := decode(t, `{
+		"permissions": {"additionalDirectories": ["/shared", "/ghq/github.com/a/foo", "/ghq/github.com/b/bar"]},
+		"sandbox": {"filesystem": {
+			"allowRead": ["/ghq/github.com/a/foo", "/ghq/github.com/b/bar"],
+			"allowWrite": ["/ghq/github.com/a/foo", "/ghq/github.com/b/bar"]
+		}}
+	}`)
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("additionalDirectories = %v, want %v", got, want)
+		t.Errorf("settings = %v, want %v", got, want)
 	}
 
 	ws := readJSON(t, filepath.Join(dir, "ws.code-workspace"))
@@ -83,6 +93,29 @@ func TestCreateAddDir(t *testing.T) {
 
 	if err := CreateAddDir(Options{Dir: dir, Repos: repos}); err == nil {
 		t.Error("expected an error for an existing workspace")
+	}
+}
+
+func TestCreateAddDirReadOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ws")
+	repos := []Repo{{Path: "/ghq/github.com/a/foo", Name: "github.com/a/foo"}}
+	if err := CreateAddDir(Options{Dir: dir, Repos: repos, ReadOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := readJSON(t, filepath.Join(dir, ".claude", "settings.local.json"))
+	want := decode(t, `{
+		"permissions": {
+			"additionalDirectories": ["/ghq/github.com/a/foo"],
+			"deny": ["Edit(//ghq/github.com/a/foo/**)"]
+		},
+		"sandbox": {"filesystem": {
+			"allowRead": ["/ghq/github.com/a/foo"],
+			"denyWrite": ["/ghq/github.com/a/foo"]
+		}}
+	}`)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("settings = %v, want %v", got, want)
 	}
 }
 
