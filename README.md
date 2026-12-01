@@ -1,0 +1,78 @@
+# gh-tws
+
+ghq で管理しているリポジトリを fzf で複数選んで、Claude Code 用の workspace ディレクトリにまとめる gh CLI extension です。
+
+## 必要なもの
+
+- [ghq](https://github.com/x-motemen/ghq)
+- git
+
+fzf はライブラリとして組み込んでいるため、別途インストールは不要です。`FZF_DEFAULT_OPTS` は反映されます(`--tmux` などのポップアップ表示は無効化されます)。
+
+## インストール
+
+ローカルでビルドしてインストールします。
+
+```sh
+go build -o gh-tws .
+gh extension install .
+```
+
+## 使い方
+
+```sh
+gh tws [flags] <name>
+```
+
+fzf でリポジトリを絞り込み、SPACE で選択・解除、ENTER で workspace を作成します。
+workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~/tws/<name>`)。
+
+| フラグ | 説明 |
+| --- | --- |
+| `-w`, `--worktree` | worktree モードで作成する |
+| `-b`, `--branch` | worktree でチェックアウトするブランチ(デフォルトは `<name>`)。なければ作成する |
+| `--base` | ブランチを新規作成するときの起点(デフォルトは各リポジトリの HEAD) |
+| `-l`, `--launch` | 作成後に workspace で `claude` を起動する |
+
+### add-dir モード(デフォルト)
+
+選んだリポジトリをその場で参照します。
+
+```
+~/tws/<name>/
+├── .claude/settings.local.json   # permissions.additionalDirectories に各リポジトリ
+└── <name>.code-workspace         # workspace ディレクトリと各リポジトリを開く
+```
+
+`additionalDirectories` に入れたディレクトリは sandbox でも書き込み可能になります。
+
+### worktree モード
+
+各リポジトリから `git worktree add` で worktree を作ります。
+
+```
+~/tws/<name>/
+├── .claude/settings.local.json   # sandbox.filesystem.allowWrite に各リポジトリの .git
+├── foo/                          # worktree
+└── bar/                          # worktree
+```
+
+worktree での commit は元リポジトリの `.git` に書き込むため、それを sandbox の書き込み許可に追加します。
+同名のリポジトリを選んだ場合は `owner-repo` というディレクトリ名になります。
+VS Code ではこのディレクトリをそのまま開いてください。
+
+## 設定
+
+`~/.config/gh-tws/config.json`(`$XDG_CONFIG_HOME` があればそちら)
+
+```json
+{
+  "workspace_root": "~/tws",
+  "settings": {
+    "sandbox": { "enabled": true }
+  }
+}
+```
+
+- `workspace_root`: workspace を作るディレクトリ
+- `settings`: 生成する `settings.local.json` にマージする内容。オブジェクトは再帰的にマージされ、配列は重複を除いて連結されます
