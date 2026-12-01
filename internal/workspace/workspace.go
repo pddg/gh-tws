@@ -1,0 +1,190 @@
+// Package workspace creates a directory that bundles several repositories for
+// Claude Code.
+package workspace
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/pddg/gh-tws/internal/settings"
+)
+
+// Repo is a repository managed by ghq.
+type Repo struct {
+	// Path is the absolute path of the repository.
+	Path string
+	// Name is the path relative to the ghq root, e.g. github.com/owner/repo.
+	Name string
+}
+
+// Options configures workspace creation.
+type Options struct {
+	// Dir is the workspace directory to create. It must not exist.
+	Dir   string
+	Repos []Repo
+	// DefaultSettings is merged into the generated settings.local.json.
+	DefaultSettings map[string]any
+	// Branch is checked out in each worktree. Only used by CreateWorktree.
+	Branch string
+	// Base is the start point of a newly created branch. Empty means HEAD.
+	Base string
+}
+
+// CreateAddDir creates a workspace that refers to the repositories in place
+// through permissions.additionalDirectories, plus a VS Code workspace file
+// that opens the workspace directory and all of the repositories.
+func CreateAddDir(opts Options) (err error) {
+	if err := mkdirNew(opts.Dir); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(opts.Dir)
+		}
+	}()
+
+	dirs := make([]any, 0, len(opts.Repos))
+	folders := []vscodeFolder{{Path: "."}}
+	for _, r := range opts.Repos {
+		dirs = append(dirs, r.Path)
+		folders = append(folders, vscodeFolder{Name: r.Name, Path: r.Path})
+	}
+	generated := map[string]any{
+		"permissions": map[string]any{"additionalDirectories": dirs},
+	}
+	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
+		return err
+	}
+
+	name := filepath.Base(opts.Dir) + ".code-workspace"
+	return writeJSON(filepath.Join(opts.Dir, name), vscodeWorkspace{Folders: folders})
+}
+
+// CreateWorktree creates a git worktree of each repository inside the
+// workspace and allows the sandbox to write to the repositories' git
+// directories, which git needs for commits made from a worktree.
+func CreateWorktree(opts Options) (err error) {
+	if opts.Branch == "" {
+		return errors.New("branch is required for worktree mode")
+	}
+	if err := mkdirNew(opts.Dir); err != nil {
+		return err
+	}
+	// Worktrees added so far, removed again if a later step fails.
+	var created []struct{ repo, path string }
+	defer func() {
+		if err != nil {
+			for _, c := range created {
+				git(c.repo, "worktree", "remove", "--force", c.path)
+			}
+			os.RemoveAll(opts.Dir)
+		}
+	}()
+
+	names := DirNames(opts.Repos)
+	gitDirs := make([]any, 0, len(opts.Repos))
+	for i, r := range opts.Repos {
+		commonDir, err := git(r.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return err
+		}
+		gitDirs = append(gitDirs, commonDir)
+
+		path := filepath.Join(opts.Dir, names[i])
+		if err := addWorktree(r.Path, path, opts.Branch, opts.Base); err != nil {
+			return err
+		}
+		created = append(created, struct{ repo, path string }{r.Path, path})
+	}
+
+	generated := map[string]any{
+		"sandbox": map[string]any{
+			"filesystem": map[string]any{"allowWrite": gitDirs},
+		},
+	}
+	return writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated))
+}
+
+func addWorktree(repo, path, branch, base string) error {
+	if _, err := git(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		_, err := git(repo, "worktree", "add", path, branch)
+		return err
+	}
+	args := []string{"worktree", "add", "-b", branch, path}
+	if base != "" {
+		args = append(args, base)
+	}
+	_, err := git(repo, args...)
+	return err
+}
+
+// DirNames returns the directory name used for each repository inside the
+// workspace. The repository name is used as is unless it collides with
+// another one, in which case the owner is prefixed.
+func DirNames(repos []Repo) []string {
+	count := map[string]int{}
+	for _, r := range repos {
+		count[filepath.Base(r.Path)]++
+	}
+	names := make([]string, len(repos))
+	for i, r := range repos {
+		base := filepath.Base(r.Path)
+		if count[base] > 1 {
+			base = filepath.Base(filepath.Dir(r.Path)) + "-" + base
+		}
+		names[i] = base
+	}
+	return names
+}
+
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git -C %s %s: %w: %s", dir, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+func mkdirNew(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return fmt.Errorf("%s already exists", dir)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.MkdirAll(dir, 0o755)
+}
+
+func writeSettings(dir string, s map[string]any) error {
+	claudeDir := filepath.Join(dir, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(claudeDir, "settings.local.json"), s)
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+type vscodeWorkspace struct {
+	Folders []vscodeFolder `json:"folders"`
+}
+
+type vscodeFolder struct {
+	Name string `json:"name,omitempty"`
+	Path string `json:"path"`
+}
