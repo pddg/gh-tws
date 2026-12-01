@@ -39,6 +39,20 @@ func loadConfig() (*config.Config, error) {
 	return config.Load(path)
 }
 
+// shellJoin formats args as a command line that can be pasted into a shell,
+// quoting only the arguments that need it.
+func shellJoin(args ...string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		if a != "" && strings.Trim(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=+@%,") == "" {
+			quoted[i] = a
+		} else {
+			quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
 func validateName(name string) error {
 	if name == "" || name == "." || name == ".." || strings.ContainsRune(name, filepath.Separator) {
 		return fmt.Errorf("invalid workspace name: %q", name)

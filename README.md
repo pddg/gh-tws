@@ -48,6 +48,8 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 | `--base` | ブランチを新規作成するときの起点(デフォルトは各リポジトリの HEAD) |
 | `-l`, `--launch` | 作成後に workspace で `claude` を起動する |
 
+どのモードでも、workspace には構成と作業方法を書いた `CLAUDE.md` を生成します。リポジトリに `cd` せず、パス指定や `git -C` / `go -C` / `make -C` を使うよう指示しています。`cd` を含むコマンドは permission の判定で追跡できず、`permissions.blockReadsOutsideWorkingDirectories` が有効な環境では毎回確認を求められるためです。
+
 ### add-dir モード(デフォルト)
 
 選んだリポジトリをその場で参照します。
@@ -55,8 +57,11 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 ```
 ~/tws/<name>/
 ├── .claude/settings.local.json   # permissions.additionalDirectories に各リポジトリ
+├── CLAUDE.md
 └── <name>.code-workspace         # workspace ディレクトリと各リポジトリを開く
 ```
+
+`settings.local.json` の `additionalDirectories` は、`permissions.blockReadsOutsideWorkingDirectories` の判定では作業ディレクトリとして扱われません。そのため `--launch` では `claude --add-dir <repo>...` で起動します。`--launch` を使わない場合も、作成時に表示されるコマンドで起動してください。
 
 `additionalDirectories` に入れたディレクトリは sandbox でも読み書き可能になりますが、生成される設定には `sandbox.filesystem.allowRead` / `allowWrite` も明示的に書き出します。 また、`sandbox.filesystem.denyRead` に `~/` などを指定していても workspace 自身を読めるよう、`allowRead` には `.`(workspace ディレクトリ)も含めます。
 
@@ -74,6 +79,7 @@ add-dir モードと同じ構成で、リポジトリへの書き込みを禁止
 ```
 ~/tws/<name>/
 ├── .claude/settings.local.json   # sandbox.filesystem.allowRead / allowWrite に各リポジトリの .git
+├── CLAUDE.md
 ├── foo/                          # worktree
 └── bar/                          # worktree
 ```

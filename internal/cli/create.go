@@ -61,30 +61,37 @@ With --worktree, a git worktree of each repository is created in the workspace.`
 				DefaultSettings: cfg.Settings,
 				ReadOnly:        readOnly,
 			}
-			if worktree {
+			mode := workspace.ModeAddDir
+			switch {
+			case worktree:
+				mode = workspace.ModeWorktree
 				opts.Branch = branch
 				if opts.Branch == "" {
 					opts.Branch = name
 				}
 				opts.Base = base
 				err = workspace.CreateWorktree(opts)
-			} else {
+			case readOnly:
+				mode = workspace.ModeReadOnly
+				err = workspace.CreateAddDir(opts)
+			default:
 				err = workspace.CreateAddDir(opts)
 			}
 			if err != nil {
 				return err
 			}
 
+			claudeArgs := workspace.ClaudeArgs(mode, repos)
 			stderr := cmd.ErrOrStderr()
 			fmt.Fprintf(stderr, "Created workspace %s\n", opts.Dir)
 			if !worktree {
-				fmt.Fprintf(stderr, "  VS Code: code %s\n", filepath.Join(opts.Dir, name+".code-workspace"))
+				fmt.Fprintf(stderr, "  VS Code: code %s\n", shellJoin(filepath.Join(opts.Dir, name+".code-workspace")))
 			}
 			if !launch {
-				fmt.Fprintf(stderr, "  Claude:  cd %s && claude\n", opts.Dir)
+				fmt.Fprintf(stderr, "  Claude:  cd %s && %s\n", shellJoin(opts.Dir), shellJoin(append([]string{"claude"}, claudeArgs...)...))
 				return nil
 			}
-			c := exec.Command("claude")
+			c := exec.Command("claude", claudeArgs...)
 			c.Dir = opts.Dir
 			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 			return c.Run()

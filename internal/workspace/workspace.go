@@ -68,6 +68,13 @@ func CreateAddDir(opts Options) (err error) {
 	if err := writeMetadata(opts.Dir, metadata{Mode: mode, Repos: opts.Repos}); err != nil {
 		return err
 	}
+	mdRepos := make([]claudeMDRepo, len(opts.Repos))
+	for i, r := range opts.Repos {
+		mdRepos[i] = claudeMDRepo{Dir: r.Path, Name: r.Name}
+	}
+	if err := writeClaudeMD(opts.Dir, mode, "", mdRepos); err != nil {
+		return err
+	}
 
 	name := filepath.Base(opts.Dir) + ".code-workspace"
 	return writeJSON(filepath.Join(opts.Dir, name), vscodeWorkspace{Folders: folders})
@@ -155,7 +162,30 @@ func CreateWorktree(opts Options) (err error) {
 	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
 		return err
 	}
-	return writeMetadata(opts.Dir, metadata{Mode: ModeWorktree, Repos: opts.Repos})
+	if err := writeMetadata(opts.Dir, metadata{Mode: ModeWorktree, Repos: opts.Repos}); err != nil {
+		return err
+	}
+	mdRepos := make([]claudeMDRepo, len(opts.Repos))
+	for i, r := range opts.Repos {
+		mdRepos[i] = claudeMDRepo{Dir: names[i], Name: r.Name}
+	}
+	return writeClaudeMD(opts.Dir, ModeWorktree, opts.Branch, mdRepos)
+}
+
+// ClaudeArgs returns the arguments to start claude in a workspace with the
+// given mode. Repositories referred to in place are passed with --add-dir
+// because additionalDirectories in the workspace's settings.local.json does
+// not count as a working directory for every permission check, such as
+// permissions.blockReadsOutsideWorkingDirectories.
+func ClaudeArgs(mode Mode, repos []Repo) []string {
+	if mode == ModeWorktree {
+		return nil
+	}
+	args := make([]string, 0, 2*len(repos))
+	for _, r := range repos {
+		args = append(args, "--add-dir", r.Path)
+	}
+	return args
 }
 
 func addWorktree(repo, path, branch, base string) error {
