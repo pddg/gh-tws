@@ -74,7 +74,7 @@ func TestCreateAddDir(t *testing.T) {
 	want := decode(t, `{
 		"permissions": {"additionalDirectories": ["/shared", "/ghq/github.com/a/foo", "/ghq/github.com/b/bar"]},
 		"sandbox": {"filesystem": {
-			"allowRead": ["/ghq/github.com/a/foo", "/ghq/github.com/b/bar"],
+			"allowRead": [".", "/ghq/github.com/a/foo", "/ghq/github.com/b/bar"],
 			"allowWrite": ["/ghq/github.com/a/foo", "/ghq/github.com/b/bar"]
 		}}
 	}`)
@@ -110,7 +110,7 @@ func TestCreateAddDirReadOnly(t *testing.T) {
 			"deny": ["Edit(//ghq/github.com/a/foo/**)"]
 		},
 		"sandbox": {"filesystem": {
-			"allowRead": ["/ghq/github.com/a/foo"],
+			"allowRead": [".", "/ghq/github.com/a/foo"],
 			"denyWrite": ["/ghq/github.com/a/foo"]
 		}}
 	}`)
@@ -143,11 +143,14 @@ func TestCreateWorktree(t *testing.T) {
 		}
 	}
 
-	s := readJSON(t, filepath.Join(dir, ".claude", "settings.local.json"))
-	got := s["sandbox"].(map[string]any)["filesystem"].(map[string]any)["allowWrite"]
-	want := []any{filepath.Join(foo.Path, ".git"), filepath.Join(bar.Path, ".git")}
+	got := readJSON(t, filepath.Join(dir, ".claude", "settings.local.json"))
+	gitDirs := []any{filepath.Join(foo.Path, ".git"), filepath.Join(bar.Path, ".git")}
+	want := map[string]any{"sandbox": map[string]any{"filesystem": map[string]any{
+		"allowRead":  append([]any{"."}, gitDirs...),
+		"allowWrite": gitDirs,
+	}}}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("allowWrite = %v, want %v", got, want)
+		t.Errorf("settings = %v, want %v", got, want)
 	}
 }
 

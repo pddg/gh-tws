@@ -58,7 +58,7 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 └── <name>.code-workspace         # workspace ディレクトリと各リポジトリを開く
 ```
 
-`additionalDirectories` に入れたディレクトリは sandbox でも読み書き可能になりますが、生成される設定には `sandbox.filesystem.allowRead` / `allowWrite` も明示的に書き出します。
+`additionalDirectories` に入れたディレクトリは sandbox でも読み書き可能になりますが、生成される設定には `sandbox.filesystem.allowRead` / `allowWrite` も明示的に書き出します。 また、`sandbox.filesystem.denyRead` に `~/` などを指定していても workspace 自身を読めるよう、`allowRead` には `.`(workspace ディレクトリ)も含めます。
 
 ### readonly モード
 
@@ -73,12 +73,12 @@ add-dir モードと同じ構成で、リポジトリへの書き込みを禁止
 
 ```
 ~/tws/<name>/
-├── .claude/settings.local.json   # sandbox.filesystem.allowWrite に各リポジトリの .git
+├── .claude/settings.local.json   # sandbox.filesystem.allowRead / allowWrite に各リポジトリの .git
 ├── foo/                          # worktree
 └── bar/                          # worktree
 ```
 
-worktree での commit は元リポジトリの `.git` に書き込むため、それを sandbox の書き込み許可に追加します。
+worktree での git 操作は元リポジトリの `.git` を読み書きするため、それを sandbox の読み書き許可に追加します。workspace 自身(`.`)も `allowRead` に含めます。
 同名のリポジトリを選んだ場合は `owner-repo` というディレクトリ名になります。
 VS Code ではこのディレクトリをそのまま開いてください。
 

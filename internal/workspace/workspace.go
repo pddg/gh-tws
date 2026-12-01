@@ -73,6 +73,12 @@ func CreateAddDir(opts Options) (err error) {
 	return writeJSON(filepath.Join(opts.Dir, name), vscodeWorkspace{Folders: folders})
 }
 
+// workspaceDir is the workspace itself in sandbox paths, which are relative to
+// the project root. The sandbox does not let commands read the working
+// directory when it is inside a denyRead path such as "~/", so the workspace
+// is explicitly allowed.
+const workspaceDir = "."
+
 // addDirSettings spells out the sandbox access to the repositories even
 // though additionalDirectories already implies it, so that the generated file
 // shows what is allowed. In read-only mode, writes are denied both to the
@@ -87,7 +93,7 @@ func addDirSettings(repos []Repo, readOnly bool) map[string]any {
 	}
 
 	permissions := map[string]any{"additionalDirectories": dirs}
-	filesystem := map[string]any{"allowRead": dirs}
+	filesystem := map[string]any{"allowRead": append([]any{workspaceDir}, dirs...)}
 	if readOnly {
 		permissions["deny"] = editRules
 		filesystem["denyWrite"] = dirs
@@ -101,8 +107,8 @@ func addDirSettings(repos []Repo, readOnly bool) map[string]any {
 }
 
 // CreateWorktree creates a git worktree of each repository inside the
-// workspace and allows the sandbox to write to the repositories' git
-// directories, which git needs for commits made from a worktree.
+// workspace and allows the sandbox to read and write the repositories' git
+// directories, which git needs for any operation in a worktree.
 func CreateWorktree(opts Options) (err error) {
 	if opts.Branch == "" {
 		return errors.New("branch is required for worktree mode")
@@ -140,7 +146,10 @@ func CreateWorktree(opts Options) (err error) {
 
 	generated := map[string]any{
 		"sandbox": map[string]any{
-			"filesystem": map[string]any{"allowWrite": gitDirs},
+			"filesystem": map[string]any{
+				"allowRead":  append([]any{workspaceDir}, gitDirs...),
+				"allowWrite": gitDirs,
+			},
 		},
 	}
 	if err := writeSettings(opts.Dir, settings.Merge(opts.DefaultSettings, generated)); err != nil {
