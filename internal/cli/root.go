@@ -14,9 +14,10 @@ import (
 )
 
 // NewRootCmd returns the gh tws command.
-func NewRootCmd() *cobra.Command {
+func NewRootCmd(version string) *cobra.Command {
 	root := &cobra.Command{
 		Use:         "tws",
+		Version:     version,
 		Annotations: map[string]string{cobra.CommandDisplayNameAnnotation: "gh tws"},
 		Short:       "Bundle repositories managed by ghq into workspaces for Claude Code",
 		// Errors are printed by main.

@@ -11,7 +11,11 @@ fzf はライブラリとして組み込んでいるため、別途インスト�
 
 ## インストール
 
-ローカルでビルドしてインストールします。
+```sh
+gh extension install pddg/gh-tws
+```
+
+ローカルでビルドしてインストールする場合:
 
 ```sh
 go build -o gh-tws .
@@ -116,3 +120,7 @@ workspace のディレクトリには作成時の情報を `.gh-tws.json` とし
 
 - `workspace_root`: workspace を作るディレクトリ
 - `settings`: 生成する `settings.local.json` にマージする内容。オブジェクトは再帰的にマージされ、配列は重複を除いて連結されます
+
+## リリース
+
+`VERSION` ファイルのバージョンを手で上げて main にマージすると、`v<VERSION>` のタグがまだ存在しない場合に限り、release workflow がタグを打ってバイナリ付きのリリースを作成します。`-` を含むバージョン(例: `0.2.0-rc.1`)は pre-release になります。

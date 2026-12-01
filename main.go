@@ -3,16 +3,21 @@
 package main
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/pddg/gh-tws/internal/cli"
 	"github.com/pddg/gh-tws/internal/picker"
 )
 
+//go:embed VERSION
+var version string
+
 func main() {
-	err := cli.NewRootCmd().Execute()
+	err := cli.NewRootCmd(strings.TrimSpace(version)).Execute()
 	switch {
 	case err == nil:
 	case errors.Is(err, picker.ErrCanceled):
