@@ -191,10 +191,19 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-func mkdirNew(dir string) error {
+// CheckNew returns an error if a workspace cannot be created in dir because
+// something already exists there.
+func CheckNew(dir string) error {
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("%s already exists", dir)
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func mkdirNew(dir string) error {
+	if err := CheckNew(dir); err != nil {
 		return err
 	}
 	return os.MkdirAll(dir, 0o755)

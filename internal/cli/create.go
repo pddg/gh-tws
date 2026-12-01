@@ -45,13 +45,18 @@ With --worktree, a git worktree of each repository is created in the workspace.`
 			if err != nil {
 				return err
 			}
+			dir := filepath.Join(cfg.WorkspaceRoot, name)
+			// Fail before the user spends time selecting repositories.
+			if err := workspace.CheckNew(dir); err != nil {
+				return err
+			}
 			repos, err := picker.PickRepos()
 			if err != nil {
 				return err
 			}
 
 			opts := workspace.Options{
-				Dir:             filepath.Join(cfg.WorkspaceRoot, name),
+				Dir:             dir,
 				Repos:           repos,
 				DefaultSettings: cfg.Settings,
 				ReadOnly:        readOnly,

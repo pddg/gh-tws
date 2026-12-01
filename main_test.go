@@ -262,3 +262,15 @@ func TestFetchRemoteRepos(t *testing.T) {
 		t.Errorf("__select-fetched selected again: %q", got)
 	}
 }
+
+func TestCreateExistingWorkspaceFailsBeforeSelection(t *testing.T) {
+	e := newEnv(t, "foo")
+	e.mustRun("foo", "", "create", "one")
+
+	// Selecting nothing would exit with 130, so an "already exists" error
+	// shows that the check runs before fzf starts.
+	r := e.run("no-such-item", "", "create", "one")
+	if r.code != 1 || !strings.Contains(r.stderr, "already exists") {
+		t.Errorf("code=%d stderr=%q, want an \"already exists\" error", r.code, r.stderr)
+	}
+}
