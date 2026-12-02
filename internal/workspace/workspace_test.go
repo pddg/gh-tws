@@ -81,6 +81,15 @@ func TestCreateAddDir(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}
+	// Claude Code honors additionalDirectories in settings.local.json only
+	// while git reports it as untracked.
+	out, err := exec.Command("git", "-C", dir, "status", "--porcelain", "--untracked-files=all").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "?? .claude/settings.local.json") {
+		t.Errorf("settings.local.json is not untracked in the workspace repository:\n%s", out)
+	}
 
 	ws := readJSON(t, filepath.Join(dir, "ws.code-workspace"))
 	var paths []string

@@ -56,12 +56,15 @@ workspace は `<workspace_root>/<name>` に作られます(デフォルトは `~
 
 ```
 ~/tws/<name>/
+├── .git/                         # 空の git リポジトリ(下記参照)
 ├── .claude/settings.local.json   # permissions.additionalDirectories に各リポジトリ
 ├── CLAUDE.md
 └── <name>.code-workspace         # workspace ディレクトリと各リポジトリを開く
 ```
 
-`settings.local.json` の `additionalDirectories` は、`permissions.blockReadsOutsideWorkingDirectories` の判定では作業ディレクトリとして扱われません。そのため `--launch` では `claude --add-dir <repo>...` で起動します。`--launch` を使わない場合も、作成時に表示されるコマンドで起動してください。
+`permissions.blockReadsOutsideWorkingDirectories` の判定で `.claude/settings.local.json` の `additionalDirectories` が作業ディレクトリとして扱われるのは、git がこのファイルを untracked と報告する場合だけです。git リポジトリの外ではリポジトリの設定とみなされて無視され、リポジトリ内に `cd` したコマンドが毎回ブロックされます。そのため workspace ディレクトリを `git init` しています。何もコミットしないでください。
+
+念のため、`--launch` では `claude --add-dir <repo>...` で起動します。作成時に表示されるコマンドも同じです。
 
 `additionalDirectories` に入れたディレクトリは sandbox でも読み書き可能になりますが、生成される設定には `sandbox.filesystem.allowRead` / `allowWrite` も明示的に書き出します。 また、`sandbox.filesystem.denyRead` に `~/` などを指定していても workspace 自身を読めるよう、`allowRead` には `.`(workspace ディレクトリ)も含めます。
 

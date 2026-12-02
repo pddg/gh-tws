@@ -52,6 +52,14 @@ func CreateAddDir(opts Options) (err error) {
 			os.RemoveAll(opts.Dir)
 		}
 	}()
+	// additionalDirectories in .claude/settings.local.json counts as a working
+	// directory for permissions.blockReadsOutsideWorkingDirectories only while
+	// git reports the file as untracked. Outside a git repository the file is
+	// treated like repository settings and ignored, so make the workspace a
+	// repository in which nothing is committed.
+	if _, err := git(opts.Dir, "init", "--quiet"); err != nil {
+		return err
+	}
 
 	folders := []vscodeFolder{{Path: "."}}
 	for _, r := range opts.Repos {

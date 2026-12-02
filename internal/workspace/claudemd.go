@@ -45,6 +45,9 @@ cannot be checked by the permission system and need manual approval.
 {{- if eq .Mode "add-dir"}}
 - Use the directory options of build tools, e.g. ` + "`go -C {{.Example}} test ./...`" + ` or ` + "`make -C {{.Example}}`" + `.
 {{- end}}
+
+This workspace directory is an empty git repository only so that Claude Code
+honors its local settings. Never commit anything to it.
 {{- end}}
 `))
 
